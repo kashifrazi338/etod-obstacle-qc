@@ -1,8 +1,8 @@
 # e-TOD Obstacle Data QC
 
 [![tests](https://github.com/kashifrazi338/etod-obstacle-qc/actions/workflows/tests.yml/badge.svg)](https://github.com/kashifrazi338/etod-obstacle-qc/actions/workflows/tests.yml)
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
+![Python](https://img.shields.io/badge/python-3.10%2B-4A6A82)
+![License](https://img.shields.io/badge/license-MIT-6B7339)
 
 **Rule-based quality control for electronic Terrain and Obstacle Data (e-TOD) obstacle datasets.** It produces an issue log ready to send to the vendor, an HTML summary with an acceptance verdict, and a GeoJSON layer of flagged obstacles.
 

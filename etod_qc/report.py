@@ -20,10 +20,14 @@ from shapely.geometry import mapping  # noqa: E402
 
 from .checks import CHECK_NAMES, SEVERITY_ORDER, Issue  # noqa: E402
 
-SEV_FILL = {"CRITICAL": "F4C7C3", "MAJOR": "FCE8B2", "MINOR": "D9EAD3"}
-SEV_COLOR = {"CRITICAL": "#c0392b", "MAJOR": "#e08e0b", "MINOR": "#5b8c3a"}
-HEAD_FILL = PatternFill("solid", fgColor="1D2621")
-THIN = Border(*[Side(style="thin", color="D0CCC2")] * 4)
+# Palette shared with the KS GeoTech / NASAQ interface: forest, olive, sage, gold, paper.
+SEV_FILL = {"CRITICAL": "F2D6D2", "MAJOR": "F5E9C0", "MINOR": "DCE6EE"}
+SEV_COLOR = {"CRITICAL": "#9B2C1F", "MAJOR": "#C9A227", "MINOR": "#4A6A82"}
+SEV_INK = {"CRITICAL": "#ffffff", "MAJOR": "#171E15", "MINOR": "#ffffff"}
+OK_COLOR = "#B5B8B1"
+PASS_COLOR = "#5E662F"
+HEAD_FILL = PatternFill("solid", fgColor="171E15")
+THIN = Border(*[Side(style="thin", color="D9D9D9")] * 4)
 
 
 def _verdict(issues: list[Issue]) -> str:
@@ -43,7 +47,7 @@ def write_excel(issues: list[Issue], records: list[dict], out_path: str | Path, 
     sev = Counter(i.severity for i in issues)
     flagged = len({i.row for i in issues})
     ws["A1"] = "e-TOD Obstacle Data — QC Issue Report"
-    ws["A1"].font = Font(size=16, bold=True)
+    ws["A1"].font = Font(size=16, bold=True, color="171E15")
     meta = [("Dataset", dataset_name), ("Rules", rules_name),
             ("Checked on", datetime.now().strftime("%Y-%m-%d %H:%M")),
             ("Records checked", len(records)), ("Records with issues", flagged),
@@ -51,7 +55,7 @@ def write_excel(issues: list[Issue], records: list[dict], out_path: str | Path, 
     for r, (k, v) in enumerate(meta, start=3):
         ws.cell(r, 1, k).font = Font(bold=True)
         ws.cell(r, 2, v)
-    ws.cell(9, 2).font = Font(bold=True, color="C0392B" if sev["CRITICAL"] else "1D2621")
+    ws.cell(9, 2).font = Font(bold=True, color="9B2C1F" if sev["CRITICAL"] else "5E662F")
 
     r0 = 12
     for c, h in enumerate(["Code", "Check", "Severity", "Issues"], start=1):
@@ -170,10 +174,10 @@ def _map_png(issues: list[Issue], records: list[dict]) -> str:
         if g.geom_type in ("LineString", "MultiLineString"):
             xs, ys = g.xy if g.geom_type == "LineString" else (None, None)
             if xs is not None:
-                ax.plot(xs, ys, lw=1, color=SEV_COLOR.get(worst.get(rec["_row"]), "#9aa59e"), zorder=1)
+                ax.plot(xs, ys, lw=1, color=SEV_COLOR.get(worst.get(rec["_row"]), OK_COLOR), zorder=1)
         p = g.representative_point()
         groups[worst.get(rec["_row"], "OK")].append((p.x, p.y))
-    styles = {"OK": ("#9aa59e", 10), "MINOR": (SEV_COLOR["MINOR"], 22),
+    styles = {"OK": (OK_COLOR, 10), "MINOR": (SEV_COLOR["MINOR"], 22),
               "MAJOR": (SEV_COLOR["MAJOR"], 30), "CRITICAL": (SEV_COLOR["CRITICAL"], 38)}
     for k, pts in groups.items():
         if pts:
@@ -188,10 +192,15 @@ def _map_png(issues: list[Issue], records: list[dict]) -> str:
     n_missing = sum(1 for r in records if r.get("_geom") is None or r["_geom"].is_empty) + len(off_map)
     if n_missing:
         ax.text(0.01, 0.01, f"{n_missing} record(s) not plotted (no/invalid location)",
-                transform=ax.transAxes, fontsize=7, color="#c0392b")
-    ax.legend(loc="upper right", fontsize=8)
-    ax.set_title("Obstacles by worst QC severity")
-    ax.tick_params(labelsize=7)
+                transform=ax.transAxes, fontsize=7, color="#9B2C1F")
+    ax.legend(loc="upper right", fontsize=8, frameon=True, facecolor="white", edgecolor="#D9D9D9")
+    ax.set_title("Obstacles by worst QC severity", color="#171E15", loc="left", fontweight="bold")
+    ax.set_facecolor("#F7F8F5")
+    ax.grid(color="#E3E8E1", lw=0.6)
+    ax.set_axisbelow(True)
+    for sp in ax.spines.values():
+        sp.set_color("#C4C4C7")
+    ax.tick_params(labelsize=7, colors="#5C5D62")
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=110, bbox_inches="tight")
     plt.close(fig)
@@ -204,7 +213,8 @@ def write_html(issues: list[Issue], records: list[dict], out_path: str | Path, *
     sev = Counter(i.severity for i in issues)
     by_code = Counter(i.code for i in issues)
     verdict = _verdict(issues)
-    vcol = "#c0392b" if sev["CRITICAL"] else ("#e08e0b" if sev["MAJOR"] else "#2f6b5a")
+    vcol = SEV_COLOR["CRITICAL"] if sev["CRITICAL"] else (SEV_COLOR["MAJOR"] if sev["MAJOR"] else PASS_COLOR)
+    vink = SEV_INK["MAJOR"] if (sev["MAJOR"] and not sev["CRITICAL"]) else "#ffffff"
     code_rows = "".join(
         f"<tr><td>{c}</td><td>{esc(CHECK_NAMES[c])}</td><td>{by_code.get(c, 0)}</td></tr>"
         for c in sorted(CHECK_NAMES))
@@ -216,22 +226,24 @@ def write_html(issues: list[Issue], records: list[dict], out_path: str | Path, *
     outs = "".join(f"<li><b>{esc(k)}</b>: <code>{esc(v)}</code></li>" for k, v in outputs.items())
     doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>e-TOD QC Report</title>
-<style>body{{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:0 16px;color:#1d2621;background:#fbf9f4}}
-h1{{margin:0}}h2{{margin-top:34px;border-bottom:1px solid #ddd;padding-bottom:4px}}
-.kpis{{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}}.kpi{{background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px 16px;min-width:130px}}
-.kpi b{{display:block;font-size:24px}}table{{border-collapse:collapse;width:100%;font-size:13px;background:#fff}}
-th,td{{border:1px solid #e3e0d8;padding:5px 8px;text-align:left;vertical-align:top}}th{{background:#efece4}}
-.s{{font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;color:#fff}}.CRITICAL{{background:#c0392b}}.MAJOR{{background:#e08e0b}}.MINOR{{background:#5b8c3a}}
-.verdict{{padding:12px 16px;border-radius:10px;color:#fff;font-weight:600;background:{vcol}}}
-.grid{{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;align-items:start}}img{{max-width:100%;border:1px solid #ddd}}
+<style>body{{font:15px/1.55 "IBM Plex Sans",system-ui,"Segoe UI",sans-serif;max-width:1100px;margin:28px auto;padding:0 16px;color:#171E15;background:#F2F2F3}}
+.hdr{{background:#171E15;color:#F2F2F3;border-bottom:4px solid #6B7339;border-radius:10px;padding:20px 24px}}.hdr h1{{margin:0;font-size:26px}}.hdr div{{color:#CFCFD2;font-size:14px;margin-top:4px}}
+h2{{margin-top:34px;font-size:19px;border-bottom:1px solid #D9D9D9;padding-bottom:6px}}h2::before{{content:"";display:inline-block;width:10px;height:10px;background:#6B7339;border-radius:2px;margin-right:8px}}
+.kpis{{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}}.kpi{{background:#fff;border:1px solid #D9D9D9;border-radius:10px;padding:12px 16px;min-width:130px;color:#5C5D62;box-shadow:0 1px 2px rgba(23,30,21,.06)}}
+.kpi b{{display:block;font-size:26px;color:#171E15}}.kpi.c{{border-top:3px solid #9B2C1F}}.kpi.c b{{color:#9B2C1F}}.kpi.j{{border-top:3px solid #C9A227}}.kpi.j b{{color:#765A0B}}.kpi.n{{border-top:3px solid #4A6A82}}.kpi.n b{{color:#4A6A82}}
+table{{border-collapse:collapse;width:100%;font-size:13px;background:#fff}}
+th,td{{border:1px solid #D9D9D9;padding:6px 8px;text-align:left;vertical-align:top}}th{{background:#ECEEDF;color:#171E15}}
+.s{{font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px}}.CRITICAL{{background:#9B2C1F;color:#fff}}.MAJOR{{background:#C9A227;color:#171E15}}.MINOR{{background:#4A6A82;color:#fff}}
+.verdict{{padding:12px 16px;border-radius:10px;color:{vink};font-weight:600;background:{vcol}}}
+.grid{{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;align-items:start}}img{{max-width:100%;border:1px solid #D9D9D9;border-radius:6px;background:#fff}}code{{font-size:12px;color:#3C3D41}}
 @media(max-width:800px){{.grid{{grid-template-columns:1fr}}}}</style></head><body>
-<h1>e-TOD Obstacle Data — QC Report</h1>
-<div>{esc(dataset_name)} · checked {datetime.now():%Y-%m-%d %H:%M} · etod-obstacle-qc</div>
+<div class="hdr"><h1>e-TOD Obstacle Data — QC Report</h1>
+<div>{esc(dataset_name)} · checked {datetime.now():%Y-%m-%d %H:%M} · etod-obstacle-qc</div></div>
 <div class="kpis"><div class="kpi"><b>{len(records)}</b>records</div>
 <div class="kpi"><b>{len({i.row for i in issues})}</b>records with issues</div>
-<div class="kpi" style="color:#c0392b"><b>{sev['CRITICAL']}</b>critical issues</div>
-<div class="kpi" style="color:#e08e0b"><b>{sev['MAJOR']}</b>major issues</div>
-<div class="kpi" style="color:#5b8c3a"><b>{sev['MINOR']}</b>minor issues</div></div>
+<div class="kpi c"><b>{sev['CRITICAL']}</b>critical issues</div>
+<div class="kpi j"><b>{sev['MAJOR']}</b>major issues</div>
+<div class="kpi n"><b>{sev['MINOR']}</b>minor issues</div></div>
 <div class="verdict">{esc(verdict)}</div>
 <div class="grid"><div><h2>Issues by check</h2><table><thead><tr><th>Code</th><th>Check</th><th>Issues</th></tr></thead>
 <tbody>{code_rows}</tbody></table></div>
